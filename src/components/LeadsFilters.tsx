@@ -1,8 +1,116 @@
 'use client';
 
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { LEAD_STATUSES } from '@/lib/types';
+
+// A closed-by-default dropdown with checkboxes, so picking several coaches
+// (or a whole team at once) doesn't need Ctrl/Cmd-click the way a plain
+// HTML multi-select does — one click opens it, one click per item ticks it,
+// and clicking outside closes it again.
+function CoachMultiSelect({
+  teamGroups,
+  otherCoaches,
+  selected,
+  onChange,
+}: {
+  teamGroups: { team: string; coaches: string[] }[];
+  otherCoaches: string[];
+  selected: string[];
+  onChange: (tokens: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function onClickOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onClickOutside);
+    return () => document.removeEventListener('mousedown', onClickOutside);
+  }, []);
+
+  function toggle(token: string) {
+    onChange(selected.includes(token) ? selected.filter((t) => t !== token) : [...selected, token]);
+  }
+
+  const label =
+    selected.length === 0
+      ? 'All Coaches'
+      : selected.length === 1
+      ? selected[0].replace(/^coach:/, '').replace(/^team:/, 'Team: ')
+      : `${selected.length} selected`;
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        type="button"
+        className="input text-left flex items-center justify-between"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="truncate">{label}</span>
+        <span className="text-slate-400 text-xs ml-1">▾</span>
+      </button>
+      {open && (
+        <div className="absolute z-10 mt-1 w-64 max-h-72 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg p-2 space-y-1">
+          <label className="flex items-center gap-2 text-sm px-1 py-0.5 rounded hover:bg-slate-50">
+            <input
+              type="checkbox"
+              checked={selected.includes('unassigned')}
+              onChange={() => toggle('unassigned')}
+            />
+            Unassigned
+          </label>
+          {teamGroups.map((g) => (
+            <div key={g.team} className="pt-1">
+              <label className="flex items-center gap-2 text-sm px-1 py-0.5 rounded hover:bg-slate-50 font-medium">
+                <input
+                  type="checkbox"
+                  checked={selected.includes(`team:${g.team}`)}
+                  onChange={() => toggle(`team:${g.team}`)}
+                />
+                Team: {g.team} (all)
+              </label>
+              {g.coaches.map((name) => (
+                <label
+                  key={name}
+                  className="flex items-center gap-2 text-sm pl-6 pr-1 py-0.5 rounded hover:bg-slate-50 text-slate-600"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(`coach:${name}`)}
+                    onChange={() => toggle(`coach:${name}`)}
+                  />
+                  {name}
+                </label>
+              ))}
+            </div>
+          ))}
+          {otherCoaches.length > 0 && (
+            <div className="pt-1">
+              <p className="text-xs font-medium text-slate-400 px-1">Other</p>
+              {otherCoaches.map((name) => (
+                <label
+                  key={name}
+                  className="flex items-center gap-2 text-sm px-1 py-0.5 rounded hover:bg-slate-50 text-slate-600"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(`coach:${name}`)}
+                    onChange={() => toggle(`coach:${name}`)}
+                  />
+                  {name}
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function LeadsFilters({
   teamGroups,
@@ -70,45 +178,12 @@ export default function LeadsFilters({
           visually stuck in the dropdowns. */}
       <div key={searchParams.toString()} className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {isAdmin && (
-          <select
-            multiple
-            className="input h-24"
-            title="Ctrl/Cmd-click to select more than one coach or team"
-            defaultValue={searchParams.get('coaches')?.split(',').filter(Boolean) ?? []}
-            onChange={(e) =>
-              update(
-                'coaches',
-                Array.from(e.target.selectedOptions)
-                  .map((o) => o.value)
-                  .join(',')
-              )
-            }
-          >
-            <option value="unassigned">Unassigned</option>
-            {teamGroups.map((g) => (
-              <option key={`team:${g.team}`} value={`team:${g.team}`}>
-                Team: {g.team} (all)
-              </option>
-            ))}
-            {teamGroups.map((g) => (
-              <optgroup key={g.team} label={g.team}>
-                {g.coaches.map((name) => (
-                  <option key={name} value={`coach:${name}`}>
-                    {name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-            {otherCoaches.length > 0 && (
-              <optgroup label="Other">
-                {otherCoaches.map((name) => (
-                  <option key={name} value={`coach:${name}`}>
-                    {name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+          <CoachMultiSelect
+            teamGroups={teamGroups}
+            otherCoaches={otherCoaches}
+            selected={searchParams.get('coaches')?.split(',').filter(Boolean) ?? []}
+            onChange={(tokens) => update('coaches', tokens.join(','))}
+          />
         )}
 
         <select
