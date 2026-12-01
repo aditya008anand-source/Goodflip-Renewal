@@ -110,23 +110,42 @@ export function parseSheetRows(
   const dataRows = rows.slice(1); // drop header row
 
   const seenMobiles = new Map<string, string>(); // mobile -> patient name (as first seen), to detect true collisions
+  // mobile::monthCohort -> coach name (lowercased) last seen for that pair —
+  // to detect two DIFFERENT coaches both having a row for the same patient
+  // in the same renewal month (e.g. one coach sold Careplan, another sold
+  // only a Nutra add-on) — a real 2-coach split, not a dedup collision.
+  const seenMobileMonthCoach = new Map<string, string>();
 
   return dataRows
     .filter((r) => r[COL.patientName]?.trim())
     .map((row): ParsedLead => {
       const patientName = row[COL.patientName].trim();
       const mobileNumber = normalizeMobile(row[COL.phone] ?? '');
+      const sourceCoachName = row[COL.renewalCoach]?.trim() || null;
 
       const reviewNotes: string[] = [];
 
+      const planExpiryDate = parseSheetDate(row[COL.planExpiry], fallbackYear);
+      // Month cohort now comes from each row's own expiry date, so rows for
+      // different months can live in the same sheet/tab and each lands in
+      // its correct monthly tab automatically — no manual --month needed.
+      let monthCohort = fallbackCohort;
+      if (planExpiryDate) {
+        monthCohort = planExpiryDate.slice(0, 7);
+      } else {
+        reviewNotes.push(
+          `No parseable Plan Expiry Date — defaulted to ${fallbackCohort} cohort, please verify.`
+        );
+      }
+
       // Phone-collision handling. Two rows sharing a phone with the SAME
       // name (just different casing, e.g. "Mayuri..." vs "MAYURI...") are
-      // the same patient with a second row (typically a Nutra/product
-      // add-on order) — these intentionally share one lead via the plain
-      // mobile-number row key, per the agreed mobile-number-alone identity
-      // rule. Only a genuinely DIFFERENT name on the same number is kept as
-      // a separate lead (row key becomes mobile+name) and flagged for
-      // manual review, per "keep both, don't remove anything" decision.
+      // normally the same patient with a second row (typically a Nutra/
+      // product add-on order) — these intentionally share one lead via the
+      // plain mobile-number row key, per the agreed mobile-number-alone
+      // identity rule. Only a genuinely DIFFERENT name on the same number is
+      // kept as a separate lead (row key becomes mobile+name) and flagged
+      // for manual review, per "keep both, don't remove anything" decision.
       let rowKey = mobileNumber;
       const normalizedName = patientName.trim().toLowerCase();
       const priorName = seenMobiles.get(mobileNumber);
@@ -137,6 +156,24 @@ export function parseSheetRows(
         );
       }
       seenMobiles.set(mobileNumber, normalizedName);
+
+      // Same patient, same renewal month, but a DIFFERENT coach's row (name
+      // didn't collide above, so this is the same person) — two coaches
+      // each closed their own sale this month (e.g. a Careplan sale and a
+      // separate Nutra-only sale), so keep them as two separate leads
+      // rather than merging one coach's data over the other's.
+      if (rowKey === mobileNumber && sourceCoachName) {
+        const monthCoachKey = `${mobileNumber}::${monthCohort}`;
+        const normalizedCoach = sourceCoachName.trim().toLowerCase();
+        const priorCoach = seenMobileMonthCoach.get(monthCoachKey);
+        if (priorCoach && priorCoach !== normalizedCoach) {
+          rowKey = `${mobileNumber}:${sourceCoachName}`;
+          reviewNotes.push(
+            `Mobile number ${mobileNumber} has two different coaches' rows for the same month (${monthCohort}) — kept as separate leads.`
+          );
+        }
+        seenMobileMonthCoach.set(monthCoachKey, normalizedCoach);
+      }
 
       const finalStatusRaw = row[COL.finalStatus]?.trim() ?? '';
       const { status, matched } = mapFinalStatusToLeadStatus(finalStatusRaw);
@@ -176,26 +213,11 @@ export function parseSheetRows(
             }
           : null;
 
-      const sourceCoachName = row[COL.renewalCoach]?.trim() || null;
-
       const oldPlanPriceRaw = row[COL.oldPlanPrice]?.trim().replace(/,/g, '');
       const oldPlanPrice =
         oldPlanPriceRaw && !Number.isNaN(Number(oldPlanPriceRaw)) && Number(oldPlanPriceRaw) > 0
           ? Number(oldPlanPriceRaw)
           : null;
-
-      const planExpiryDate = parseSheetDate(row[COL.planExpiry], fallbackYear);
-      // Month cohort now comes from each row's own expiry date, so rows for
-      // different months can live in the same sheet/tab and each lands in
-      // its correct monthly tab automatically — no manual --month needed.
-      let monthCohort = fallbackCohort;
-      if (planExpiryDate) {
-        monthCohort = planExpiryDate.slice(0, 7);
-      } else {
-        reviewNotes.push(
-          `No parseable Plan Expiry Date — defaulted to ${fallbackCohort} cohort, please verify.`
-        );
-      }
 
       return {
         patientName,

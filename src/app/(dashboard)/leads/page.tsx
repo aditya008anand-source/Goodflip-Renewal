@@ -34,14 +34,42 @@ export default async function LeadsPage({
 
   // Coach list is the sheet's own "Renewal Coach" names, not the list of
   // who has been invited/has a login — a coach with leads in the sheet but
-  // no portal account yet still needs to show up here.
-  const { data: coachNameRows } = await supabase
+  // no portal account yet still needs to show up here. clinical_discipline
+  // is also pulled here so each coach can be grouped under their team
+  // (Nutritionist / Physiotherapist / Psychologist) in the filter below —
+  // a coach's team is simply whichever discipline shows up most often
+  // across their own leads (a couple of stray rows from a one-off
+  // cross-team case don't change their team).
+  const { data: coachDisciplineRows } = await supabase
     .from('leads')
-    .select('source_coach_name')
+    .select('source_coach_name, clinical_discipline')
     .not('source_coach_name', 'is', null);
   const coachNames = Array.from(
-    new Set((coachNameRows ?? []).map((r) => r.source_coach_name as string))
+    new Set((coachDisciplineRows ?? []).map((r) => r.source_coach_name as string))
   ).sort();
+
+  const KNOWN_TEAMS = ['Nutritionist', 'Physiotherapist', 'Psychologist'] as const;
+  const disciplineCountsByCoach = new Map<string, Map<string, number>>();
+  for (const row of coachDisciplineRows ?? []) {
+    const name = row.source_coach_name as string;
+    const discipline = row.clinical_discipline as string | null;
+    if (!discipline) continue;
+    if (!disciplineCountsByCoach.has(name)) disciplineCountsByCoach.set(name, new Map());
+    const counts = disciplineCountsByCoach.get(name)!;
+    counts.set(discipline, (counts.get(discipline) ?? 0) + 1);
+  }
+  const teamByCoach = new Map<string, string>();
+  for (const [name, counts] of disciplineCountsByCoach) {
+    const [topDiscipline] = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0];
+    if ((KNOWN_TEAMS as readonly string[]).includes(topDiscipline)) {
+      teamByCoach.set(name, topDiscipline);
+    }
+  }
+  const teamGroups = KNOWN_TEAMS.map((team) => ({
+    team,
+    coaches: coachNames.filter((name) => teamByCoach.get(name) === team),
+  })).filter((g) => g.coaches.length > 0);
+  const otherCoaches = coachNames.filter((name) => !teamByCoach.has(name));
 
   let query = supabase
     .from('lead_overview')
@@ -49,10 +77,32 @@ export default async function LeadsPage({
     .eq('month_cohort', activeMonth)
     .eq('active', true);
 
-  if (searchParams.coach === 'unassigned') {
-    query = query.is('source_coach_name', null);
-  } else if (searchParams.coach) {
-    query = query.eq('source_coach_name', searchParams.coach);
+  // `coaches` holds one or more tokens: `coach:<name>`, `team:<Team>`, or
+  // `unassigned` — picking a team is just shorthand for picking every coach
+  // already grouped under it above, so the actual filter is still a plain
+  // list of coach names (plus optionally "no coach assigned").
+  const selectedTokens = searchParams.coaches ? searchParams.coaches.split(',').filter(Boolean) : [];
+  if (selectedTokens.length > 0) {
+    const wantsUnassigned = selectedTokens.includes('unassigned');
+    const selectedNames = new Set<string>();
+    for (const token of selectedTokens) {
+      if (token.startsWith('team:')) {
+        const team = token.slice('team:'.length);
+        for (const name of coachNames) {
+          if (teamByCoach.get(name) === team) selectedNames.add(name);
+        }
+      } else if (token.startsWith('coach:')) {
+        selectedNames.add(token.slice('coach:'.length));
+      }
+    }
+    if (wantsUnassigned && selectedNames.size > 0) {
+      const namesList = Array.from(selectedNames).map((n) => `"${n.replace(/"/g, '\\"')}"`).join(',');
+      query = query.or(`source_coach_name.is.null,source_coach_name.in.(${namesList})`);
+    } else if (wantsUnassigned) {
+      query = query.is('source_coach_name', null);
+    } else if (selectedNames.size > 0) {
+      query = query.in('source_coach_name', Array.from(selectedNames));
+    }
   }
   if (searchParams.status) query = query.eq('status', searchParams.status);
   // Replaces the old "Priority" filter (High/Medium/Low — a field nobody
@@ -70,6 +120,13 @@ export default async function LeadsPage({
     query = query.eq('latest_payment_status', 'Paid').eq('latest_verification_status', 'verified');
   } else if (searchParams.payment === 'Paid_rejected') {
     query = query.eq('latest_payment_status', 'Paid').eq('latest_verification_status', 'rejected');
+  }
+  // Finds under-attempted leads for monitoring — "Attempts ≤ N" against
+  // the view's own attempt count, which is already coalesced to 0 (never
+  // null), so a plain lte works for the "0 attempts" case too.
+  if (searchParams.attempts_max) {
+    const n = Number(searchParams.attempts_max);
+    if (!Number.isNaN(n)) query = query.lte('total_attempts', n);
   }
   if (searchParams.expiry_from) query = query.gte('plan_expiry_date', searchParams.expiry_from);
   if (searchParams.expiry_to) query = query.lte('plan_expiry_date', searchParams.expiry_to);
@@ -98,7 +155,7 @@ export default async function LeadsPage({
 
       <MonthTabs availableMonths={availableMonths} activeMonth={activeMonth} />
 
-      <LeadsFilters coachNames={coachNames} isAdmin={user.role === 'admin'} />
+      <LeadsFilters teamGroups={teamGroups} otherCoaches={otherCoaches} isAdmin={user.role === 'admin'} />
 
       <div className="card overflow-x-auto">
         {error && <p className="text-sm text-red-600 mb-2">{error.message}</p>}

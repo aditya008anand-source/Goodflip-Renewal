@@ -62,12 +62,31 @@ export async function syncParsedLeadsToDatabase(
         ? coachByName.get(lead.sourceCoachName.trim().toLowerCase()) ?? null
         : null;
 
-      const { data: existing } = await supabase
+      let { data: existing } = await supabase
         .from('leads')
         .select('*')
         .eq('source_row_key', lead.rowKey)
         .eq('month_cohort', lead.monthCohort)
         .maybeSingle();
+
+      // No row for this exact (rowKey, monthCohort) — before creating a
+      // brand new lead, check whether this is really the SAME lead whose
+      // Plan Expiry Date just moved to a different month (someone corrected
+      // a date in the sheet). If its still-active lead from another month
+      // is found, migrate that lead's month_cohort here in place instead of
+      // starting a fresh lead — otherwise its interaction/payment history
+      // would be stranded on the old, now-deactivated row. Pick the most
+      // recently updated match if more than one somehow exists.
+      if (!existing) {
+        const { data: movedCandidates } = await supabase
+          .from('leads')
+          .select('*')
+          .eq('source_row_key', lead.rowKey)
+          .eq('active', true)
+          .order('updated_at', { ascending: false })
+          .limit(1);
+        existing = movedCandidates?.[0] ?? null;
+      }
 
       if (existing) {
         // Update master fields, but "first non-empty value wins": a second
@@ -112,6 +131,15 @@ export async function syncParsedLeadsToDatabase(
         // Reappeared after being soft-deleted on an earlier sync (removed
         // from the sheet, then added back) — bring it back into every page.
         if ((existing as any).active === false) updatePayload.active = true;
+
+        // This lead's Plan Expiry Date moved it into a different month since
+        // the last sync (found above by rowKey alone, not rowKey+month) —
+        // move the lead itself rather than leaving it behind under its old
+        // month, which is what let its history get orphaned before.
+        if ((existing as any).month_cohort !== lead.monthCohort) {
+          updatePayload.month_cohort = lead.monthCohort;
+          if (lead.planExpiryDate != null) updatePayload.plan_expiry_date = lead.planExpiryDate;
+        }
 
         // lead_master_status (sheet Column I: Active/Inactive/Nutra Order) is
         // different from the fields above — it's a live sheet value that can

@@ -5,10 +5,12 @@ import { useState, useTransition } from 'react';
 import { LEAD_STATUSES } from '@/lib/types';
 
 export default function LeadsFilters({
-  coachNames,
+  teamGroups,
+  otherCoaches,
   isAdmin,
 }: {
-  coachNames: string[];
+  teamGroups: { team: string; coaches: string[] }[];
+  otherCoaches: string[];
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -69,17 +71,43 @@ export default function LeadsFilters({
       <div key={searchParams.toString()} className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {isAdmin && (
           <select
-            className="input"
-            defaultValue={searchParams.get('coach') ?? ''}
-            onChange={(e) => update('coach', e.target.value)}
+            multiple
+            className="input h-24"
+            title="Ctrl/Cmd-click to select more than one coach or team"
+            defaultValue={searchParams.get('coaches')?.split(',').filter(Boolean) ?? []}
+            onChange={(e) =>
+              update(
+                'coaches',
+                Array.from(e.target.selectedOptions)
+                  .map((o) => o.value)
+                  .join(',')
+              )
+            }
           >
-            <option value="">All Coaches</option>
             <option value="unassigned">Unassigned</option>
-            {coachNames.map((name) => (
-              <option key={name} value={name}>
-                {name}
+            {teamGroups.map((g) => (
+              <option key={`team:${g.team}`} value={`team:${g.team}`}>
+                Team: {g.team} (all)
               </option>
             ))}
+            {teamGroups.map((g) => (
+              <optgroup key={g.team} label={g.team}>
+                {g.coaches.map((name) => (
+                  <option key={name} value={`coach:${name}`}>
+                    {name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+            {otherCoaches.length > 0 && (
+              <optgroup label="Other">
+                {otherCoaches.map((name) => (
+                  <option key={name} value={`coach:${name}`}>
+                    {name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         )}
 
@@ -118,6 +146,19 @@ export default function LeadsFilters({
           <option value="Paid_unverified">Paid — Pending Verification</option>
           <option value="Paid_verified">Paid — Verified</option>
           <option value="Paid_rejected">Paid — Rejected</option>
+        </select>
+
+        <select
+          className="input"
+          title="Find leads with few call attempts so far, to monitor them"
+          defaultValue={searchParams.get('attempts_max') ?? ''}
+          onChange={(e) => update('attempts_max', e.target.value)}
+        >
+          <option value="">Any Attempt Count</option>
+          <option value="0">0 attempts</option>
+          <option value="1">1 or fewer</option>
+          <option value="2">2 or fewer</option>
+          <option value="3">3 or fewer</option>
         </select>
 
         <div className="col-span-2">
