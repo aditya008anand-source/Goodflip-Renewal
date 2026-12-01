@@ -14,14 +14,15 @@ export default function PaymentVerifyActions({
 }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [refInput, setRefInput] = useState('');
-  const [showRefInput, setShowRefInput] = useState(!paymentRef);
+  const [refInput, setRefInput] = useState(paymentRef ?? '');
 
   function run(decision: 'verified' | 'rejected') {
     setError(null);
 
-    if (decision === 'verified' && !paymentRef && !refInput.trim()) {
-      setShowRefInput(true);
+    // Payment ID is always mandatory to verify, entered/confirmed by the
+    // verifier here — never taken as given just because the coach happened
+    // to fill something in while recording the payment.
+    if (decision === 'verified' && !refInput.trim()) {
       setError('Enter the Payment ID before verifying.');
       return;
     }
@@ -41,15 +42,13 @@ export default function PaymentVerifyActions({
 
   return (
     <div className="flex flex-col gap-1 mt-1">
-      {showRefInput && !paymentRef && (
-        <input
-          type="text"
-          value={refInput}
-          onChange={(e) => setRefInput(e.target.value)}
-          placeholder="Payment ID (required to verify)"
-          className="input text-xs py-1"
-        />
-      )}
+      <input
+        type="text"
+        value={refInput}
+        onChange={(e) => setRefInput(e.target.value)}
+        placeholder="Payment ID (required to verify)"
+        className="input text-xs py-1"
+      />
       <div className="flex items-center gap-2">
         <button
           disabled={isPending}

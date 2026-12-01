@@ -182,10 +182,6 @@ export default function PaymentForm({
           <label className="block text-xs font-medium text-slate-600 mb-1">Payment date</label>
           <input type="date" name="payment_date" required className="input" />
         </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">Payment / Transaction ID</label>
-          <input type="text" name="payment_ref" className="input" />
-        </div>
       </div>
 
       <div>
