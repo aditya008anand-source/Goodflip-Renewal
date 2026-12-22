@@ -53,17 +53,6 @@ export async function syncParsedLeadsToDatabase(
   const seenKeys = new Set<string>();
   const monthCohortsSeen = new Set<string>();
 
-  // Every month this rowKey (mobile number) appears under in THIS sheet
-  // pull — used below to tell a genuine date correction (the old row is
-  // gone, replaced by this one) apart from a brand new cycle being added
-  // while the old row is still sitting in the sheet (two rows, so two
-  // separate leads, never a migration of one into the other).
-  const rowKeyToMonthsThisPull = new Map<string, Set<string>>();
-  for (const l of leads) {
-    if (!rowKeyToMonthsThisPull.has(l.rowKey)) rowKeyToMonthsThisPull.set(l.rowKey, new Set());
-    rowKeyToMonthsThisPull.get(l.rowKey)!.add(l.monthCohort);
-  }
-
   for (const lead of leads) {
     result.rowsSeen += 1;
     seenKeys.add(`${lead.rowKey}::${lead.monthCohort}`);
@@ -73,41 +62,22 @@ export async function syncParsedLeadsToDatabase(
         ? coachByName.get(lead.sourceCoachName.trim().toLowerCase()) ?? null
         : null;
 
-      let { data: existing } = await supabase
+      // A lead's identity is its (mobile number, Plan Expiry Date) — nothing
+      // more. We only ever match a sheet row to an existing lead when BOTH
+      // are identical to a row already in the database; there is no
+      // cross-month guessing here. If Column H (Plan Expiry Date) changes
+      // for a patient, that is a different lead: the old one is left
+      // exactly where it is (with its own history and payment intact —
+      // soft-deactivated below if its row has genuinely left the sheet) and
+      // a brand new lead is created for the new date. Two rows sharing a
+      // mobile number, whatever their expiry dates, always become two
+      // separate leads — never merged into one.
+      const { data: existing } = await supabase
         .from('leads')
         .select('*')
         .eq('source_row_key', lead.rowKey)
         .eq('month_cohort', lead.monthCohort)
         .maybeSingle();
-
-      // No row for this exact (rowKey, monthCohort) — before creating a
-      // brand new lead, check whether this is really the SAME lead whose
-      // Plan Expiry Date just moved to a different month (someone corrected
-      // a date in the sheet). If its still-active lead from another month
-      // is found, migrate that lead's month_cohort here in place instead of
-      // starting a fresh lead — otherwise its interaction/payment history
-      // would be stranded on the old, now-deactivated row. Pick the most
-      // recently updated match if more than one somehow exists.
-      if (!existing) {
-        const { data: movedCandidates } = await supabase
-          .from('leads')
-          .select('*')
-          .eq('source_row_key', lead.rowKey)
-          .eq('active', true)
-          .order('updated_at', { ascending: false });
-        // Only treat a candidate as "the same lead, date corrected" when its
-        // OWN current month is no longer present anywhere in this sheet
-        // pull — i.e. that old row has genuinely disappeared. If the sheet
-        // still has a row for that old month too, this mobile number simply
-        // has two rows right now (a new renewal cycle added on top of the
-        // old one), so it must become its own lead instead of swallowing the
-        // old lead's history.
-        const monthsThisPull = rowKeyToMonthsThisPull.get(lead.rowKey);
-        existing =
-          (movedCandidates ?? []).find(
-            (c: any) => !monthsThisPull?.has(c.month_cohort)
-          ) ?? null;
-      }
 
       if (existing) {
         // Update master fields, but "first non-empty value wins": a second
@@ -152,15 +122,6 @@ export async function syncParsedLeadsToDatabase(
         // Reappeared after being soft-deleted on an earlier sync (removed
         // from the sheet, then added back) — bring it back into every page.
         if ((existing as any).active === false) updatePayload.active = true;
-
-        // This lead's Plan Expiry Date moved it into a different month since
-        // the last sync (found above by rowKey alone, not rowKey+month) —
-        // move the lead itself rather than leaving it behind under its old
-        // month, which is what let its history get orphaned before.
-        if ((existing as any).month_cohort !== lead.monthCohort) {
-          updatePayload.month_cohort = lead.monthCohort;
-          if (lead.planExpiryDate != null) updatePayload.plan_expiry_date = lead.planExpiryDate;
-        }
 
         // lead_master_status (sheet Column I: Active/Inactive/Nutra Order) is
         // different from the fields above — it's a live sheet value that can
