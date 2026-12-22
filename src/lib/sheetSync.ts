@@ -53,6 +53,17 @@ export async function syncParsedLeadsToDatabase(
   const seenKeys = new Set<string>();
   const monthCohortsSeen = new Set<string>();
 
+  // Every month this rowKey (mobile number) appears under in THIS sheet
+  // pull — used below to tell a genuine date correction (the old row is
+  // gone, replaced by this one) apart from a brand new cycle being added
+  // while the old row is still sitting in the sheet (two rows, so two
+  // separate leads, never a migration of one into the other).
+  const rowKeyToMonthsThisPull = new Map<string, Set<string>>();
+  for (const l of leads) {
+    if (!rowKeyToMonthsThisPull.has(l.rowKey)) rowKeyToMonthsThisPull.set(l.rowKey, new Set());
+    rowKeyToMonthsThisPull.get(l.rowKey)!.add(l.monthCohort);
+  }
+
   for (const lead of leads) {
     result.rowsSeen += 1;
     seenKeys.add(`${lead.rowKey}::${lead.monthCohort}`);
@@ -83,9 +94,19 @@ export async function syncParsedLeadsToDatabase(
           .select('*')
           .eq('source_row_key', lead.rowKey)
           .eq('active', true)
-          .order('updated_at', { ascending: false })
-          .limit(1);
-        existing = movedCandidates?.[0] ?? null;
+          .order('updated_at', { ascending: false });
+        // Only treat a candidate as "the same lead, date corrected" when its
+        // OWN current month is no longer present anywhere in this sheet
+        // pull — i.e. that old row has genuinely disappeared. If the sheet
+        // still has a row for that old month too, this mobile number simply
+        // has two rows right now (a new renewal cycle added on top of the
+        // old one), so it must become its own lead instead of swallowing the
+        // old lead's history.
+        const monthsThisPull = rowKeyToMonthsThisPull.get(lead.rowKey);
+        existing =
+          (movedCandidates ?? []).find(
+            (c: any) => !monthsThisPull?.has(c.month_cohort)
+          ) ?? null;
       }
 
       if (existing) {
