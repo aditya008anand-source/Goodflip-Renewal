@@ -381,43 +381,6 @@ export default async function RevenuePage({
         />
       </div>
 
-      <div className="card overflow-x-auto">
-        <h2 className="text-sm font-semibold text-slate-800 mb-3">Coach-wise performance</h2>
-        <table className="table-base">
-          <thead>
-            <tr>
-              <th>Coach</th>
-              <th className="text-right">Assigned Leads</th>
-              <th className="text-right">Renewals</th>
-              <th className="text-right">Conversion %</th>
-              <th className="text-right">Revenue</th>
-              <th className="text-right">Incentive</th>
-            </tr>
-          </thead>
-          <tbody>
-            {coachRows.map((r) => (
-              <tr key={r.coach}>
-                <td className="font-medium text-slate-700">{r.coach}</td>
-                <td className="text-right">{r.assigned}</td>
-                <td className="text-right">{r.renewals}</td>
-                <td className="text-right">{r.conversion}%</td>
-                <td className="text-right">₹{r.revenue.toLocaleString('en-IN')}</td>
-                <td className="text-right font-medium text-brand-700">
-                  ₹{r.incentive.toLocaleString('en-IN')}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="text-xs text-slate-400 mt-3">
-          Revenue and Incentive here only include <strong>verified</strong> payments — a payment
-          a coach just recorded doesn&apos;t count until someone with Verify Access confirms it on
-          the lead&apos;s page. Incentive is then calculated using the rule configured in Settings
-          that matches that payment&apos;s Product/Service category (falling back to the default
-          rule), as of the payment date.
-        </p>
-      </div>
-
       <div className="card overflow-x-auto mt-6">
         <h2 className="text-sm font-semibold text-slate-800 mb-3">Revenue by Product/Service</h2>
         <table className="table-base">

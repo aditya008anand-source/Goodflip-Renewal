@@ -138,7 +138,14 @@ export default async function OverviewPage({
 
   // Coach-wise summary (admin only) — coach identity is the sheet's own
   // "Renewal Coach" name, not the list of invited/logged-in accounts.
-  let coachSummary: { name: string; assigned: number; renewed: number; revenue: number; target: number }[] = [];
+  let coachSummary: {
+    name: string;
+    assigned: number;
+    active: number;
+    renewed: number;
+    revenue: number;
+    target: number;
+  }[] = [];
   if (user.role === 'admin') {
     const coachNames = Array.from(
       new Set(allLeads.map((l: any) => l.source_coach_name).filter((n: string | null): n is string => !!n))
@@ -149,11 +156,18 @@ export default async function OverviewPage({
       const revenue = verifiedPayments
         .filter((p) => theirLeadIds.has(p.lead_id))
         .reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
-      const theirActiveLeadsCount = theirLeads.filter((l) => l.lead_master_status === 'Active').length;
+      // Renewed/Conversion % here must be scoped to Active-status leads
+      // (sheet Column I) only — same rule the Revenue page's coach table
+      // already follows. A Nutra Order/Inactive lead's payment shouldn't
+      // make a coach's renewal count outrun their own Target, which is
+      // itself 20% of Active leads only.
+      const theirActiveLeads = theirLeads.filter((l) => l.lead_master_status === 'Active');
+      const theirActiveLeadsCount = theirActiveLeads.length;
       return {
         name,
         assigned: theirLeads.length,
-        renewed: theirLeads.filter((l) => verifiedLeadIds.has(l.id)).length,
+        active: theirActiveLeadsCount,
+        renewed: theirActiveLeads.filter((l) => verifiedLeadIds.has(l.id)).length,
         revenue,
         target: Math.round(theirActiveLeadsCount * 0.2),
       };
@@ -231,7 +245,7 @@ export default async function OverviewPage({
                   <td>{c.assigned}</td>
                   <td>{c.target}</td>
                   <td>{c.renewed}</td>
-                  <td>{c.assigned ? ((c.renewed / c.assigned) * 100).toFixed(1) : '0.0'}%</td>
+                  <td>{c.active ? ((c.renewed / c.active) * 100).toFixed(1) : '0.0'}%</td>
                   <td>₹{c.revenue.toLocaleString('en-IN')}</td>
                 </tr>
               ))}
