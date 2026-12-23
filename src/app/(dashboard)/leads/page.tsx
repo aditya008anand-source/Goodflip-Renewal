@@ -104,29 +104,48 @@ export default async function LeadsPage({
       query = query.in('source_coach_name', Array.from(selectedNames));
     }
   }
-  if (searchParams.status) query = query.eq('status', searchParams.status);
+  // `status`, `lead_type` and `payment` each hold one or more comma-separated
+  // tokens now (the filter UI lets several be ticked together), so every one
+  // of these is an `.in()`/`.or()` match rather than a single `.eq()`.
+  const statusTokens = searchParams.status ? searchParams.status.split(',').filter(Boolean) : [];
+  if (statusTokens.length > 0) query = query.in('status', statusTokens);
+
   // Replaces the old "Priority" filter (High/Medium/Low — a field nobody
   // actually used) with the sheet's own Column I lead type instead.
-  if (searchParams.lead_type === 'Blank') {
-    query = query.is('lead_master_status', null);
-  } else if (searchParams.lead_type) {
-    query = query.eq('lead_master_status', searchParams.lead_type);
+  const leadTypeTokens = searchParams.lead_type ? searchParams.lead_type.split(',').filter(Boolean) : [];
+  if (leadTypeTokens.length > 0) {
+    const wantsBlank = leadTypeTokens.includes('Blank');
+    const namedTypes = leadTypeTokens.filter((t) => t !== 'Blank');
+    if (wantsBlank && namedTypes.length > 0) {
+      const namesList = namedTypes.map((t) => `"${t.replace(/"/g, '\"')}"`).join(',');
+      query = query.or(`lead_master_status.is.null,lead_master_status.in.(${namesList})`);
+    } else if (wantsBlank) {
+      query = query.is('lead_master_status', null);
+    } else {
+      query = query.in('lead_master_status', namedTypes);
+    }
   }
-  if (searchParams.payment === 'Pending') {
-    query = query.eq('latest_payment_status', 'Pending');
-  } else if (searchParams.payment === 'Paid_unverified') {
-    query = query.eq('latest_payment_status', 'Paid').eq('latest_verification_status', 'pending');
-  } else if (searchParams.payment === 'Paid_verified') {
-    query = query.eq('latest_payment_status', 'Paid').eq('latest_verification_status', 'verified');
-  } else if (searchParams.payment === 'Paid_rejected') {
-    query = query.eq('latest_payment_status', 'Paid').eq('latest_verification_status', 'rejected');
+
+  const paymentTokens = searchParams.payment ? searchParams.payment.split(',').filter(Boolean) : [];
+  if (paymentTokens.length > 0) {
+    const paymentClause: Record<string, string> = {
+      Pending: 'latest_payment_status.eq.Pending',
+      Paid_unverified: 'and(latest_payment_status.eq.Paid,latest_verification_status.eq.pending)',
+      Paid_verified: 'and(latest_payment_status.eq.Paid,latest_verification_status.eq.verified)',
+      Paid_rejected: 'and(latest_payment_status.eq.Paid,latest_verification_status.eq.rejected)',
+    };
+    const orClauses = paymentTokens.map((t) => paymentClause[t]).filter(Boolean);
+    if (orClauses.length > 0) query = query.or(orClauses.join(','));
   }
-  // Finds under-attempted leads for monitoring — "Attempts ≤ N" against
-  // the view's own attempt count, which is already coalesced to 0 (never
-  // null), so a plain lte works for the "0 attempts" case too.
-  if (searchParams.attempts_max) {
+
+  // Attempts filter is now an exact count (0/1/2/3/4/5), plus a "More than 5"
+  // bucket — against the view's own attempt count, which is already
+  // coalesced to 0 (never null), so a plain eq works for "0" too.
+  if (searchParams.attempts_max === 'gt5') {
+    query = query.gt('total_attempts', 5);
+  } else if (searchParams.attempts_max) {
     const n = Number(searchParams.attempts_max);
-    if (!Number.isNaN(n)) query = query.lte('total_attempts', n);
+    if (!Number.isNaN(n)) query = query.eq('total_attempts', n);
   }
   if (searchParams.expiry_from) query = query.gte('plan_expiry_date', searchParams.expiry_from);
   if (searchParams.expiry_to) query = query.lte('plan_expiry_date', searchParams.expiry_to);
@@ -147,7 +166,8 @@ export default async function LeadsPage({
         <div>
           <h1 className="text-xl font-semibold text-slate-900 mb-1">Renewal Leads</h1>
           <p className="text-sm text-slate-500 mb-4">
-            {user.role === 'admin' ? 'All coaches' : 'Your assigned leads'}
+            {user.role === 'admin' ? 'All coaches' : 'Your assigned leads'} ·{' '}
+            {(leads ?? []).length} {(leads ?? []).length === 1 ? 'lead' : 'leads'}
           </p>
         </div>
         <ExportCsvButton activeMonth={activeMonth} />

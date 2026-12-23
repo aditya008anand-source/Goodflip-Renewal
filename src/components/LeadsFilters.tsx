@@ -112,6 +112,72 @@ function CoachMultiSelect({
   );
 }
 
+// Same closed-by-default checkbox-dropdown pattern as CoachMultiSelect above,
+// generalised for any plain list of options (Status, Lead Type, Payment
+// Status) — one click opens it, one click per item ticks it, click outside
+// closes it, and several options can be ticked together.
+function CheckboxMultiSelect({
+  label,
+  options,
+  selected,
+  onChange,
+}: {
+  label: string;
+  options: { value: string; label: string }[];
+  selected: string[];
+  onChange: (values: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function onClickOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onClickOutside);
+    return () => document.removeEventListener('mousedown', onClickOutside);
+  }, []);
+
+  function toggle(value: string) {
+    onChange(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
+  }
+
+  const buttonLabel =
+    selected.length === 0
+      ? label
+      : selected.length === 1
+      ? options.find((o) => o.value === selected[0])?.label ?? selected[0]
+      : `${selected.length} selected`;
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        type="button"
+        className="input text-left flex items-center justify-between"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="truncate">{buttonLabel}</span>
+        <span className="text-slate-400 text-xs ml-1">▾</span>
+      </button>
+      {open && (
+        <div className="absolute z-10 mt-1 w-56 max-h-72 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg p-2 space-y-1">
+          {options.map((o) => (
+            <label
+              key={o.value}
+              className="flex items-center gap-2 text-sm px-1 py-0.5 rounded hover:bg-slate-50"
+            >
+              <input type="checkbox" checked={selected.includes(o.value)} onChange={() => toggle(o.value)} />
+              {o.label}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function LeadsFilters({
   teamGroups,
   otherCoaches,
@@ -186,54 +252,51 @@ export default function LeadsFilters({
           />
         )}
 
-        <select
-          className="input"
-          defaultValue={searchParams.get('status') ?? ''}
-          onChange={(e) => update('status', e.target.value)}
-        >
-          <option value="">All Statuses</option>
-          {LEAD_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
+        <CheckboxMultiSelect
+          label="All Statuses"
+          options={LEAD_STATUSES.map((s) => ({ value: s, label: s }))}
+          selected={searchParams.get('status')?.split(',').filter(Boolean) ?? []}
+          onChange={(values) => update('status', values.join(','))}
+        />
+
+        <CheckboxMultiSelect
+          label="All Lead Types"
+          options={[
+            { value: 'Active', label: 'Active' },
+            { value: 'Inactive', label: 'Inactive' },
+            { value: 'Nutra Order', label: 'Nutra Order' },
+            { value: 'Blank', label: 'Blank' },
+          ]}
+          selected={searchParams.get('lead_type')?.split(',').filter(Boolean) ?? []}
+          onChange={(values) => update('lead_type', values.join(','))}
+        />
+
+        <CheckboxMultiSelect
+          label="All Payment Statuses"
+          options={[
+            { value: 'Pending', label: 'Payment Pending' },
+            { value: 'Paid_unverified', label: 'Paid — Pending Verification' },
+            { value: 'Paid_verified', label: 'Paid — Verified' },
+            { value: 'Paid_rejected', label: 'Paid — Rejected' },
+          ]}
+          selected={searchParams.get('payment')?.split(',').filter(Boolean) ?? []}
+          onChange={(values) => update('payment', values.join(','))}
+        />
 
         <select
           className="input"
-          defaultValue={searchParams.get('lead_type') ?? ''}
-          onChange={(e) => update('lead_type', e.target.value)}
-        >
-          <option value="">All Lead Types</option>
-          <option value="Active">Active</option>
-          <option value="Inactive">Inactive</option>
-          <option value="Nutra Order">Nutra Order</option>
-          <option value="Blank">Blank</option>
-        </select>
-
-        <select
-          className="input"
-          defaultValue={searchParams.get('payment') ?? ''}
-          onChange={(e) => update('payment', e.target.value)}
-        >
-          <option value="">All Payment Statuses</option>
-          <option value="Pending">Payment Pending</option>
-          <option value="Paid_unverified">Paid — Pending Verification</option>
-          <option value="Paid_verified">Paid — Verified</option>
-          <option value="Paid_rejected">Paid — Rejected</option>
-        </select>
-
-        <select
-          className="input"
-          title="Find leads with few call attempts so far, to monitor them"
+          title="Filter leads by their exact number of call attempts so far"
           defaultValue={searchParams.get('attempts_max') ?? ''}
           onChange={(e) => update('attempts_max', e.target.value)}
         >
           <option value="">Any Attempt Count</option>
-          <option value="0">0 attempts</option>
+          <option value="0">0</option>
           <option value="1">1</option>
-          <option value="2">2 or fewer</option>
-          <option value="3">3 or fewer</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+          <option value="gt5">More than 5</option>
         </select>
 
         <div className="col-span-2">
