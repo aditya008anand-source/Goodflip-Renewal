@@ -231,7 +231,7 @@ export default function LeadsFilters({
         >
           <option value="">Any Attempt Count</option>
           <option value="0">0 attempts</option>
-          <option value="1">1 or fewer</option>
+          <option value="1">1</option>
           <option value="2">2 or fewer</option>
           <option value="3">3 or fewer</option>
         </select>
