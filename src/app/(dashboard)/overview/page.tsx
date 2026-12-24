@@ -134,54 +134,26 @@ export default async function OverviewPage({
     .sort((a, b) => b[1] - a[1])
     .map(([name, amount]) => ({ label: name, value: `₹${amount.toLocaleString('en-IN')}` }));
 
-  // Coach-wise summary (admin only) — coach identity is the sheet's own
-  // "Renewal Coach" name, not the list of invited/logged-in accounts.
-  let coachSummary: {
-    name: string;
-    assigned: number;
-    active: number;
-    renewed: number;
-    revenue: number;
-    target: number;
-  }[] = [];
-  if (user.role === 'admin') {
-    const coachNames = Array.from(
-      new Set(allLeads.map((l: any) => l.source_coach_name).filter((n: string | null): n is string => !!n))
-    ).sort();
-    coachSummary = coachNames.map((name) => {
-      const theirLeads = allLeads.filter((l: any) => l.source_coach_name === name);
-      const theirLeadIds = new Set(theirLeads.map((l) => l.id));
-      const revenue = verifiedPayments
-        .filter((p) => theirLeadIds.has(p.lead_id))
-        .reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
-      // Renewed/Conversion % here must be scoped to Active-status leads
-      // (sheet Column I) only — same rule the Revenue page's coach table
-      // already follows. A Nutra Order/Inactive lead's payment shouldn't
-      // make a coach's renewal count outrun their own Target, which is
-      // itself 20% of Active leads only.
-      const theirActiveLeads = theirLeads.filter((l) => l.lead_master_status === 'Active');
-      const theirActiveLeadsCount = theirActiveLeads.length;
-      return {
-        name,
-        assigned: theirLeads.length,
-        active: theirActiveLeadsCount,
-        renewed: theirActiveLeads.filter((l) => verifiedLeadIds.has(l.id)).length,
-        revenue,
-        target: Math.round(theirActiveLeadsCount * 0.2),
-      };
-    });
-  }
-
-  // The headline Target figure is the SUM of each individual coach's own
-  // (already-rounded) Target, not a fresh 20% rounding of the grand-total
-  // Active-lead count — those two don't generally agree (e.g. two coaches
-  // each rounding 2.4 -> 2 sum to 4, while their combined 24 Active leads'
-  // own 20% rounds to 5), and a coach's own displayed Target should always
-  // add up across the team to the admin's headline number. A non-admin
-  // simply sees their own single Target either way.
+  // The headline Target figure for admin is the SUM of each individual
+  // coach's own rounded Target (20% of their Active leads, each rounded),
+  // not a fresh 20% rounding of the grand-total Active-lead count — those
+  // two don't generally agree (e.g. two coaches each rounding 2.4 -> 2 sum
+  // to 4, while their combined 24 Active leads' own 20% rounds to 5). A
+  // non-admin simply sees their own single Target either way. Coach
+  // identity here is the sheet's own "Renewal Coach" name, not the list of
+  // invited/logged-in accounts. (The old per-coach breakdown table that
+  // used to sit below has been removed — that view now lives on the
+  // Revenue & Incentives page instead.)
   const targetCount =
     user.role === 'admin'
-      ? coachSummary.reduce((sum, c) => sum + c.target, 0)
+      ? Array.from(
+          new Set(allLeads.map((l: any) => l.source_coach_name).filter((n: string | null): n is string => !!n))
+        ).reduce((sum, name) => {
+          const theirActiveCount = allLeads.filter(
+            (l: any) => l.source_coach_name === name && l.lead_master_status === 'Active'
+          ).length;
+          return sum + Math.round(theirActiveCount * 0.2);
+        }, 0)
       : Math.round(activeLeadsCount * 0.2);
 
   return (
@@ -233,36 +205,6 @@ export default async function OverviewPage({
           </>
         )}
       </div>
-
-      {user.role === 'admin' && (
-        <div className="card">
-          <h2 className="text-sm font-semibold text-slate-800 mb-3">Coach-wise performance</h2>
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>Coach</th>
-                <th>Assigned Leads</th>
-                <th>Target</th>
-                <th>Renewals</th>
-                <th>Conversion %</th>
-                <th>Revenue</th>
-              </tr>
-            </thead>
-            <tbody>
-              {coachSummary.map((c) => (
-                <tr key={c.name}>
-                  <td className="font-medium text-slate-700">{c.name}</td>
-                  <td>{c.assigned}</td>
-                  <td>{c.target}</td>
-                  <td>{c.renewed}</td>
-                  <td>{c.active ? ((c.renewed / c.active) * 100).toFixed(1) : '0.0'}%</td>
-                  <td>₹{c.revenue.toLocaleString('en-IN')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
 
       <div className="mt-6">
         <Link href="/leads" className="btn-secondary">

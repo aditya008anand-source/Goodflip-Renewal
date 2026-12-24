@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { requireAdmin } from '@/lib/auth';
+import { getCurrentUser } from '@/lib/auth';
 import { createServerSupabase } from '@/lib/supabase/server';
 import { currentMonthCohort } from '@/lib/months';
 import MonthTabs from '@/components/MonthTabs';
@@ -13,7 +13,10 @@ export default async function RevenuePage({
 }: {
   searchParams: { month?: string; coach?: string; programme?: string };
 }) {
-  await requireAdmin();
+  // Open to every signed-in user, not just admins — a coach sees this
+  // page scoped to just their own leads/payments via RLS (same pattern as
+  // the Overview page), so they can see and export their own report.
+  await getCurrentUser();
   const supabase = createServerSupabase();
 
   const { data: monthRows } = await supabase

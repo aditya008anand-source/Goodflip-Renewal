@@ -9,7 +9,7 @@ import type { UserRole } from '@/lib/types';
 const NAV_ITEMS = [
   { href: '/overview', label: 'Overview', adminOnly: false, ordersOnly: false },
   { href: '/leads', label: 'Renewal Leads', adminOnly: false, ordersOnly: false },
-  { href: '/revenue', label: 'Revenue & Incentives', adminOnly: true, ordersOnly: false },
+  { href: '/revenue', label: 'Revenue & Incentives', adminOnly: false, ordersOnly: false },
   { href: '/orders', label: 'Orders', adminOnly: false, ordersOnly: true },
   { href: '/settings', label: 'Settings', adminOnly: true, ordersOnly: false },
 ];
