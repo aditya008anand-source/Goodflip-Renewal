@@ -237,9 +237,16 @@ export default async function RevenuePage({
     // that group's payments combined, no matter which exact category a
     // payment got tagged with. A category with no target_group is its own
     // group of one, same as before.
+    // Achievement % for a percentage-type ladder is measured against this
+    // coach's own (rounded) Target headcount — the same number shown to
+    // them as "Target" elsewhere (20% of their Active leads, rounded) —
+    // not the raw Active-leads count. Hitting the displayed Target now
+    // always reads as 100%, instead of a lower number purely because the
+    // displayed Target was rounded down from the exact 20% figure.
+    const coachTargetCount = Math.round(activeLeadsCount * 0.2);
     const targetBreakdown: {
       category: string;
-      activeLeads: number;
+      target: number;
       converted: number;
       targetType: 'percentage' | 'count';
       achievedValue: number;
@@ -257,17 +264,17 @@ export default async function RevenuePage({
         if (ladder.length > 0) break;
       }
       const targetType = ladder[0]?.target_type ?? 'percentage';
-      if (targetType === 'percentage' && activeLeadsCount === 0) continue;
+      if (targetType === 'percentage' && coachTargetCount === 0) continue;
 
       const catPayments = theirActivePayments.filter((p) => groupCategoryIds.includes(p.category_id));
       const catRevenue = catPayments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
       const achievedValue =
-        targetType === 'count' ? catPayments.length : (catPayments.length / activeLeadsCount) * 100;
+        targetType === 'count' ? catPayments.length : (catPayments.length / coachTargetCount) * 100;
       const tierResult = calculateTargetTierIncentive(ladder, achievedValue, catRevenue);
       incentiveTotal += tierResult.amount;
       targetBreakdown.push({
         category: group.label,
-        activeLeads: activeLeadsCount,
+        target: coachTargetCount,
         converted: catPayments.length,
         targetType,
         achievedValue,
@@ -445,7 +452,7 @@ export default async function RevenuePage({
                               {tb
                                 ? `${
                                     tb.targetType === 'count' ? tb.achievedValue : `${tb.achievedValue.toFixed(1)}%`
-                                  } (${tb.converted}/${tb.activeLeads})`
+                                  } (${tb.converted}/${tb.target})`
                                 : '—'}
                             </td>
                             <td className="text-right">{tb ? `${tb.rate}%` : '—'}</td>
@@ -460,9 +467,11 @@ export default async function RevenuePage({
               </tbody>
             </table>
             <p className="text-xs text-slate-400 mt-3">
-              A coach with 0 Active leads this month shows &quot;—&quot; for a % ladder category —
-              there&apos;s nothing to divide by. Active/Inactive comes from the sheet&apos;s own
-              Column I, separate from the portal&apos;s workflow status.
+              Achieved % is against this coach&apos;s own Target (20% of their Active leads,
+              rounded) — hitting the Target shown to them always reads as 100%. A coach whose
+              rounded Target is 0 shows &quot;—&quot; for a % ladder category — there&apos;s
+              nothing to divide by. Active/Inactive comes from the sheet&apos;s own Column I,
+              separate from the portal&apos;s workflow status.
             </p>
           </div>
         );

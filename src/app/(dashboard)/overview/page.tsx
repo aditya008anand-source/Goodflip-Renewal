@@ -40,10 +40,8 @@ export default async function OverviewPage({
 
   const totalLeads = allLeads.length;
   // Target = 20% of Active-status leads (sheet Column I) this month — a
-  // coach's own number is scoped to their leads via RLS already; for admin
-  // this is every coach's Active leads combined.
+  // coach's own number is scoped to their leads via RLS already.
   const activeLeadsCount = allLeads.filter((l) => l.lead_master_status === 'Active').length;
-  const targetCount = Math.round(activeLeadsCount * 0.2);
   const contacted = allLeads.filter((l) => l.status !== 'New' && l.status !== 'Not Contacted').length;
   const followUpsPending = allLeads.filter(
     (l) => l.status === 'Follow-up Required'
@@ -173,6 +171,18 @@ export default async function OverviewPage({
       };
     });
   }
+
+  // The headline Target figure is the SUM of each individual coach's own
+  // (already-rounded) Target, not a fresh 20% rounding of the grand-total
+  // Active-lead count — those two don't generally agree (e.g. two coaches
+  // each rounding 2.4 -> 2 sum to 4, while their combined 24 Active leads'
+  // own 20% rounds to 5), and a coach's own displayed Target should always
+  // add up across the team to the admin's headline number. A non-admin
+  // simply sees their own single Target either way.
+  const targetCount =
+    user.role === 'admin'
+      ? coachSummary.reduce((sum, c) => sum + c.target, 0)
+      : Math.round(activeLeadsCount * 0.2);
 
   return (
     <div>
