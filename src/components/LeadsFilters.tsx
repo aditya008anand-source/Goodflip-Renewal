@@ -36,6 +36,20 @@ function CoachMultiSelect({
     onChange(selected.includes(token) ? selected.filter((t) => t !== token) : [...selected, token]);
   }
 
+  // "Select All" ticks every team (shorthand for its coaches, same as
+  // clicking a team checkbox by hand) plus Unassigned and any coach not in
+  // a team — same effective coverage as every individual box, without
+  // needing to also list each team member's own token.
+  const allTokens = [
+    'unassigned',
+    ...teamGroups.map((g) => `team:${g.team}`),
+    ...otherCoaches.map((name) => `coach:${name}`),
+  ];
+  const allSelected = allTokens.length > 0 && allTokens.every((t) => selected.includes(t));
+  function toggleAll() {
+    onChange(allSelected ? [] : allTokens);
+  }
+
   const label =
     selected.length === 0
       ? 'All Coaches'
@@ -55,6 +69,10 @@ function CoachMultiSelect({
       </button>
       {open && (
         <div className="absolute z-10 mt-1 w-64 max-h-72 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg p-2 space-y-1">
+          <label className="flex items-center gap-2 text-sm px-1 py-0.5 rounded hover:bg-slate-50 font-medium border-b border-slate-100 pb-1 mb-1">
+            <input type="checkbox" checked={allSelected} onChange={toggleAll} />
+            Select All
+          </label>
           <label className="flex items-center gap-2 text-sm px-1 py-0.5 rounded hover:bg-slate-50">
             <input
               type="checkbox"
@@ -144,6 +162,11 @@ function CheckboxMultiSelect({
     onChange(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
   }
 
+  const allSelected = options.length > 0 && options.every((o) => selected.includes(o.value));
+  function toggleAll() {
+    onChange(allSelected ? [] : options.map((o) => o.value));
+  }
+
   const buttonLabel =
     selected.length === 0
       ? label
@@ -163,6 +186,10 @@ function CheckboxMultiSelect({
       </button>
       {open && (
         <div className="absolute z-10 mt-1 w-56 max-h-72 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg p-2 space-y-1">
+          <label className="flex items-center gap-2 text-sm px-1 py-0.5 rounded hover:bg-slate-50 font-medium border-b border-slate-100 pb-1 mb-1">
+            <input type="checkbox" checked={allSelected} onChange={toggleAll} />
+            Select All
+          </label>
           {options.map((o) => (
             <label
               key={o.value}
@@ -238,11 +265,15 @@ export default function LeadsFilters({
         )}
       </form>
 
-      {/* key forces these uncontrolled selects to remount (and pick up their
-          defaultValue again) whenever the URL's filters change — including a
-          Reset, which otherwise would clear the URL but leave old selections
-          visually stuck in the dropdowns. */}
-      <div key={searchParams.toString()} className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      {/* The checkbox dropdowns (Coach/Status/Lead Type/Payment Status) are
+          fully controlled straight off searchParams, so they never need to
+          remount — that's what used to force them shut after every single
+          tick (a `key` on this whole block remounted them along with the
+          plain inputs below, resetting their open state each time). Only
+          the plain uncontrolled inputs below (which rely on defaultValue)
+          still need a remount key, scoped to just their own values, so
+          Reset Filters still clears them without touching the dropdowns. */}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {isAdmin && (
           <CoachMultiSelect
             teamGroups={teamGroups}
@@ -283,61 +314,72 @@ export default function LeadsFilters({
           onChange={(values) => update('payment', values.join(','))}
         />
 
-        <select
-          className="input"
-          title="Filter leads by their exact number of call attempts so far"
-          defaultValue={searchParams.get('attempts_max') ?? ''}
-          onChange={(e) => update('attempts_max', e.target.value)}
+        <div
+          key={[
+            searchParams.get('attempts_max'),
+            searchParams.get('expiry_from'),
+            searchParams.get('expiry_to'),
+            searchParams.get('followup_from'),
+            searchParams.get('followup_to'),
+          ].join('|')}
+          className="contents"
         >
-          <option value="">Any Attempt Count</option>
-          <option value="0">0</option>
-          <option value="1">1</option>
-          <option value="2">2</option>
-          <option value="3">3</option>
-          <option value="4">4</option>
-          <option value="5">5</option>
-          <option value="gt5">More than 5</option>
-        </select>
+          <select
+            className="input"
+            title="Filter leads by their exact number of call attempts so far"
+            defaultValue={searchParams.get('attempts_max') ?? ''}
+            onChange={(e) => update('attempts_max', e.target.value)}
+          >
+            <option value="">Any Attempt Count</option>
+            <option value="0">0</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="gt5">More than 5</option>
+          </select>
 
-        <div className="col-span-2">
-          <label className="block text-xs font-medium text-slate-500 mb-1">Plan Expiry Date</label>
-          <div className="flex gap-1 items-center">
-            <input
-              type="date"
-              className="input"
-              title="Expiry from"
-              defaultValue={searchParams.get('expiry_from') ?? ''}
-              onChange={(e) => update('expiry_from', e.target.value)}
-            />
-            <span className="text-xs text-slate-400">to</span>
-            <input
-              type="date"
-              className="input"
-              title="Expiry to"
-              defaultValue={searchParams.get('expiry_to') ?? ''}
-              onChange={(e) => update('expiry_to', e.target.value)}
-            />
+          <div className="col-span-2">
+            <label className="block text-xs font-medium text-slate-500 mb-1">Plan Expiry Date</label>
+            <div className="flex gap-1 items-center">
+              <input
+                type="date"
+                className="input"
+                title="Expiry from"
+                defaultValue={searchParams.get('expiry_from') ?? ''}
+                onChange={(e) => update('expiry_from', e.target.value)}
+              />
+              <span className="text-xs text-slate-400">to</span>
+              <input
+                type="date"
+                className="input"
+                title="Expiry to"
+                defaultValue={searchParams.get('expiry_to') ?? ''}
+                onChange={(e) => update('expiry_to', e.target.value)}
+              />
+            </div>
           </div>
-        </div>
 
-        <div className="col-span-2">
-          <label className="block text-xs font-medium text-slate-500 mb-1">Next Follow-up Date</label>
-          <div className="flex gap-1 items-center">
-            <input
-              type="date"
-              className="input"
-              title="Follow-up from"
-              defaultValue={searchParams.get('followup_from') ?? ''}
-              onChange={(e) => update('followup_from', e.target.value)}
-            />
-            <span className="text-xs text-slate-400">to</span>
-            <input
-              type="date"
-              className="input"
-              title="Follow-up to"
-              defaultValue={searchParams.get('followup_to') ?? ''}
-              onChange={(e) => update('followup_to', e.target.value)}
-            />
+          <div className="col-span-2">
+            <label className="block text-xs font-medium text-slate-500 mb-1">Next Follow-up Date</label>
+            <div className="flex gap-1 items-center">
+              <input
+                type="date"
+                className="input"
+                title="Follow-up from"
+                defaultValue={searchParams.get('followup_from') ?? ''}
+                onChange={(e) => update('followup_from', e.target.value)}
+              />
+              <span className="text-xs text-slate-400">to</span>
+              <input
+                type="date"
+                className="input"
+                title="Follow-up to"
+                defaultValue={searchParams.get('followup_to') ?? ''}
+                onChange={(e) => update('followup_to', e.target.value)}
+              />
+            </div>
           </div>
         </div>
       </div>
