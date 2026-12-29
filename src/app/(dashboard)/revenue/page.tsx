@@ -412,7 +412,6 @@ export default async function RevenuePage({
               <th>Category</th>
               <th className="text-right">Transactions</th>
               <th className="text-right">Revenue</th>
-              <th className="text-right">Incentive</th>
             </tr>
           </thead>
           <tbody>
@@ -421,14 +420,11 @@ export default async function RevenuePage({
                 <td className="font-medium text-slate-700">{r.name}</td>
                 <td className="text-right">{r.count}</td>
                 <td className="text-right">₹{r.revenue.toLocaleString('en-IN')}</td>
-                <td className="text-right font-medium text-brand-700">
-                  ₹{r.incentive.toLocaleString('en-IN')}
-                </td>
               </tr>
             ))}
             {categoryRows.length === 0 && (
               <tr>
-                <td colSpan={4} className="text-center text-slate-400 py-4">
+                <td colSpan={3} className="text-center text-slate-400 py-4">
                   No paid transactions this month yet.
                 </td>
               </tr>
