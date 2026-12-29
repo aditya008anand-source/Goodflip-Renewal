@@ -272,7 +272,21 @@ export default async function RevenuePage({
       const catRevenue = catPayments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
       const achievedValue =
         targetType === 'count' ? catPayments.length : (catPayments.length / activeLeadsCount) * 100;
-      const tierResult = calculateTargetTierIncentive(ladder, achievedValue, catRevenue);
+      // Tier qualification itself compares raw converted COUNTS, not the
+      // decimal percentage above (that's kept only for display). Each
+      // percentage-type tier's threshold (20/30/40) is converted into its
+      // own rounded headcount of this coach's Active leads — e.g. 20% of
+      // 17 -> round(3.4) = 3 conversions needed, 30% -> round(5.1) = 5,
+      // 40% -> round(6.8) = 7 — the same rounding rule used for the
+      // displayed Target. That way, hitting the Target count always reads
+      // as reaching the lowest tier, with no decimal-rounding mismatch. A
+      // count-type ladder already compares raw counts, so it's untouched.
+      const tierLadder =
+        targetType === 'percentage'
+          ? ladder.map((t) => ({ ...t, min_value: Math.round((activeLeadsCount * t.min_value) / 100) }))
+          : ladder;
+      const tierCheckValue = targetType === 'percentage' ? catPayments.length : achievedValue;
+      const tierResult = calculateTargetTierIncentive(tierLadder, tierCheckValue, catRevenue);
       incentiveTotal += tierResult.amount;
       targetBreakdown.push({
         category: group.label,
